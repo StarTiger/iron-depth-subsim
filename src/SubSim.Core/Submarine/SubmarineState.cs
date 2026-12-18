@@ -70,6 +70,9 @@ public sealed class SubmarineState
 
     public bool IsCrashDiving { get; set; }
 
+    /// <summary>Transient noise spike in dB (e.g. active sonar ping or launch transient); decays over time.</summary>
+    public float TransientNoiseDb { get; set; }
+
     public bool IsSubmerged => DepthFeet > 0f;
 
     public bool IsDestroyed => HullIntegrity <= 0f;
