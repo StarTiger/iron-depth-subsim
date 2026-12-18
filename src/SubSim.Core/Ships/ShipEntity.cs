@@ -165,7 +165,8 @@ public sealed class ShipEntity
         }
 
         ShipSpec spec = Spec;
-        float speedRatio = Math.Clamp(SpeedKnots / MathF.Max(1f, spec.MaxSpeedKnots), 0f, 1f);
+        float safeSpeed = float.IsFinite(SpeedKnots) ? MathF.Max(0f, SpeedKnots) : 0f;
+        float speedRatio = Math.Clamp(safeSpeed / MathF.Max(1f, spec.MaxSpeedKnots), 0f, 1f);
 
         if (HP <= 0f)
         {
@@ -174,7 +175,7 @@ public sealed class ShipEntity
             return new AcousticSource(Id, Position, sinkingDb, 0f);
         }
 
-        if (SpeedKnots <= 0.1f)
+        if (safeSpeed <= 0.1f)
         {
             return new AcousticSource(Id, Position, spec.AcousticBaseDb * 0.5f, 0f);
         }

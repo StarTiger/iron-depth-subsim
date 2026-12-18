@@ -20,6 +20,7 @@ public sealed class DestroyerAiController
     public const float PeriscopeVisualRangeMeters = 900f;
     public const float WakeDatumArrivalRadiusMeters = 220f;
     public const float AsdicLockRangeMeters = 1800f;
+    public const float AsdicMaxDepthFeet = 460f;
     public const float DepthChargeDropRadiusMeters = 90f;
     public const float DepthChargeReloadSeconds = 12f;
     public const float ActiveSearchSonarIntervalSeconds = 4f;
@@ -138,7 +139,7 @@ public sealed class DestroyerAiController
                     pingedActiveSonar = true;
                     destroyer.SonarPingCooldown = ActiveSearchSonarIntervalSeconds;
 
-                    if (distToSub <= AsdicLockRangeMeters && sub.DepthFeet <= 460f)
+                    if (distToSub <= AsdicLockRangeMeters && sub.DepthFeet <= AsdicMaxDepthFeet)
                     {
                         acquiredFix = true;
                     }
@@ -152,9 +153,13 @@ public sealed class DestroyerAiController
                 if (acquiredFix)
                 {
                     destroyer.LastKnownDatum = sub.Position;
-                    destroyer.EscortAiState = DestroyerAiState.AttackRun;
                     destroyer.AiStateTimer = 0f;
-                    alertTriggered = true;
+
+                    if (spec.HasDepthCharges && destroyer.DepthChargesRemaining > 0)
+                    {
+                        destroyer.EscortAiState = DestroyerAiState.AttackRun;
+                        alertTriggered = true;
+                    }
                 }
                 else if (destroyer.AiStateTimer >= ActiveSearchTimeoutSeconds)
                 {
@@ -165,6 +170,13 @@ public sealed class DestroyerAiController
                 break;
 
             case DestroyerAiState.AttackRun:
+                if (!spec.HasDepthCharges || destroyer.DepthChargesRemaining <= 0)
+                {
+                    destroyer.EscortAiState = DestroyerAiState.EscortPatrol;
+                    destroyer.AiStateTimer = 0f;
+                    break;
+                }
+
                 AdjustSpeed(destroyer, spec.MaxSpeedKnots, dt);
 
                 // Track sub with rapid ASDIC pings outside the overhead blind zone
@@ -175,7 +187,7 @@ public sealed class DestroyerAiController
                         pingedActiveSonar = true;
                         destroyer.SonarPingCooldown = AttackRunSonarIntervalSeconds;
 
-                        if (distToSub <= AsdicLockRangeMeters)
+                        if (distToSub <= AsdicLockRangeMeters && sub.DepthFeet <= AsdicMaxDepthFeet)
                         {
                             destroyer.LastKnownDatum = sub.Position;
                         }
@@ -186,12 +198,17 @@ public sealed class DestroyerAiController
                     }
                 }
 
-                SteerTowardPoint(destroyer, destroyer.LastKnownDatum, spec.TurnRateDegPerSec, dt);
-
-                float distToAttackDatum = Vector2.Distance(destroyer.Position, destroyer.LastKnownDatum);
-                if (distToAttackDatum <= DepthChargeDropRadiusMeters)
+                if (destroyer.DepthChargeCooldown > 0f)
                 {
-                    if (spec.HasDepthCharges && destroyer.DepthChargeCooldown <= 0f && destroyer.DepthChargesRemaining > 0)
+                    // Open distance while racks reload to set up a clean second attack pass
+                    SteerAwayFromPoint(destroyer, destroyer.LastKnownDatum, spec.TurnRateDegPerSec, dt);
+                }
+                else
+                {
+                    SteerTowardPoint(destroyer, destroyer.LastKnownDatum, spec.TurnRateDegPerSec, dt);
+
+                    float distToAttackDatum = Vector2.Distance(destroyer.Position, destroyer.LastKnownDatum);
+                    if (distToAttackDatum <= DepthChargeDropRadiusMeters)
                     {
                         int pattern = Math.Min(spec.DepthChargePatternSize, destroyer.DepthChargesRemaining);
                         destroyer.DepthChargesRemaining -= pattern;
@@ -200,10 +217,10 @@ public sealed class DestroyerAiController
                         droppedDepthCharges = true;
                         depthChargeCount = pattern;
                         dropPosition = destroyer.Position;
-                    }
 
-                    destroyer.EscortAiState = DestroyerAiState.KillAssessment;
-                    destroyer.AiStateTimer = 0f;
+                        destroyer.EscortAiState = DestroyerAiState.KillAssessment;
+                        destroyer.AiStateTimer = 0f;
+                    }
                 }
 
                 break;
@@ -219,9 +236,18 @@ public sealed class DestroyerAiController
                 if (noisyOrMovingFast || (!sub.IsSubmerged && distToSub <= SurfacedVisualRangeMeters))
                 {
                     destroyer.LastKnownDatum = sub.Position;
-                    destroyer.EscortAiState = DestroyerAiState.AttackRun;
                     destroyer.AiStateTimer = 0f;
-                    alertTriggered = true;
+
+                    if (spec.HasDepthCharges && destroyer.DepthChargesRemaining > 0)
+                    {
+                        destroyer.EscortAiState = DestroyerAiState.AttackRun;
+                        alertTriggered = true;
+                    }
+                    else
+                    {
+                        destroyer.EscortAiState = DestroyerAiState.EscortPatrol;
+                    }
+
                     break;
                 }
 
@@ -366,6 +392,18 @@ public sealed class DestroyerAiController
         SteerTowardHeading(destroyer, desiredHeadingDeg, turnRateDegPerSec, dt);
     }
 
+    private static void SteerAwayFromPoint(ShipEntity destroyer, Vector2 origin, float turnRateDegPerSec, float dt)
+    {
+        Vector2 delta = destroyer.Position - origin;
+        if (delta.LengthSquared() < 1f)
+        {
+            return;
+        }
+
+        float awayHeadingDeg = ShipEntity.NormalizeAngle360(MathF.Atan2(delta.X, delta.Y) * RadToDeg);
+        SteerTowardHeading(destroyer, awayHeadingDeg, turnRateDegPerSec, dt);
+    }
+
     private static void SteerTowardHeading(ShipEntity destroyer, float desiredHeadingDeg, float turnRateDegPerSec, float dt)
     {
         float signedDelta = NormalizeSignedAngle180(desiredHeadingDeg - destroyer.HeadingDeg);
@@ -383,6 +421,11 @@ public sealed class DestroyerAiController
 
     private static float NormalizeSignedAngle180(float angleDeg)
     {
+        if (!float.IsFinite(angleDeg))
+        {
+            return 0f;
+        }
+
         float normalized = (angleDeg + 180f) % 360f;
         if (normalized < 0f)
         {

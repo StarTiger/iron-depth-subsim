@@ -244,13 +244,16 @@ public sealed class ShipAiTests
     public void NoisySub_DuringKillAssessment_TriggersImmediateReAttack()
     {
         var ai = new DestroyerAiController();
-        var destroyer = new ShipEntity(id: 5, ShipClass.NavalDestroyer, new Vector2(0f, 150f), headingDeg: 0f)
+        var destroyer = new ShipEntity(id: 5, ShipClass.NavalDestroyer, new Vector2(120f, -40f), headingDeg: 0f)
         {
             SpeedKnots = 14f,
             EscortAiState = DestroyerAiState.KillAssessment,
             LastKnownDatum = new Vector2(0f, 0f),
             AiStateTimer = 2f,
+            DepthChargeCooldown = DestroyerAiController.DepthChargeReloadSeconds,
         };
+
+        int initialCharges = destroyer.DepthChargesRemaining;
 
         var sub = new SubmarineState
         {
@@ -285,6 +288,74 @@ public sealed class ShipAiTests
         Assert.True(action.AlertTriggered);
         Assert.Equal(DestroyerAiState.AttackRun, destroyer.EscortAiState);
         Assert.Equal(sub.Position, destroyer.LastKnownDatum);
+
+        // Simulate forward through cooldown: must NOT ping-pong AttackRun <-> KillAssessment,
+        // and must execute a real second depth-charge drop once cooldown clears.
+        int prematureKillAssessments = 0;
+        bool secondDropOccurred = false;
+        DestroyerAction secondDropAction = default;
+
+        for (int i = 0; i < 120; i++)
+        {
+            DestroyerAction step = ai.Tick(
+                destroyer,
+                sub,
+                ReadOnlySpan<TorpedoEntity>.Empty,
+                decoys,
+                subNoiseDb: 86f,
+                dt: 1f);
+            destroyer.TickMovementAndSinking(1f);
+
+            if (step.DroppedDepthCharges)
+            {
+                secondDropOccurred = true;
+                secondDropAction = step;
+                break;
+            }
+
+            if (destroyer.EscortAiState == DestroyerAiState.KillAssessment)
+            {
+                prematureKillAssessments++;
+            }
+        }
+
+        Assert.Equal(0, prematureKillAssessments);
+        Assert.True(secondDropOccurred, "Expected a real second depth-charge drop once cooldown cleared.");
+        Assert.True(secondDropAction.DepthChargeCount >= 3);
+        Assert.Equal(initialCharges - secondDropAction.DepthChargeCount, destroyer.DepthChargesRemaining);
+        Assert.Equal(DestroyerAiState.KillAssessment, destroyer.EscortAiState);
+    }
+
+    [Fact]
+    public void Destroyer_OutOfDepthCharges_BreaksOffToEscortPatrol_WithoutPingPong()
+    {
+        var ai = new DestroyerAiController();
+        var destroyer = new ShipEntity(id: 7, ShipClass.NavalDestroyer, new Vector2(0f, 30f), headingDeg: 180f)
+        {
+            EscortAiState = DestroyerAiState.AttackRun,
+            LastKnownDatum = new Vector2(0f, 0f),
+            DepthChargesRemaining = 0,
+            DepthChargeCooldown = 0f,
+        };
+
+        var sub = new SubmarineState
+        {
+            Position = new Vector2(0f, 0f),
+            DepthFeet = 180f,
+            Telegraph = TelegraphOrder.Flank,
+            SpeedKnots = 8.5f,
+        };
+
+        DestroyerAction action = ai.Tick(
+            destroyer,
+            sub,
+            ReadOnlySpan<TorpedoEntity>.Empty,
+            ReadOnlySpan<DecoySlick>.Empty,
+            subNoiseDb: 88f,
+            dt: 1f);
+
+        Assert.False(action.DroppedDepthCharges);
+        Assert.Equal(DestroyerAiState.EscortPatrol, destroyer.EscortAiState);
     }
 
     [Fact]
