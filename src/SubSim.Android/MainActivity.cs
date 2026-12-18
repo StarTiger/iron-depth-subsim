@@ -42,10 +42,27 @@ public sealed class MainActivity : StrideActivity
         AddContentView(
             _hudView,
             new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    protected override void OnRun()
+    {
+        base.OnRun();
 
         string cacheDir = CacheDir?.AbsolutePath ?? Path.GetTempPath();
         string filesDir = FilesDir?.AbsolutePath ?? cacheDir;
         string profilePath = Path.Combine(filesDir, "iron_depth_profile.json");
+
+        // Code-Only Android apps do not ship a precompiled assets/data/db bundle,
+        // so mount a writable local directory at /data/db with an empty ContentIndexMap index.
+        string strideDbDir = Path.Combine(filesDir, "stride_db");
+        Directory.CreateDirectory(strideDbDir);
+        Directory.CreateDirectory(Path.Combine(strideDbDir, "bundles"));
+        string indexFile = Path.Combine(strideDbDir, "index");
+        if (!File.Exists(indexFile))
+        {
+            File.WriteAllText(indexFile, string.Empty);
+        }
+        Stride.Core.IO.VirtualFileSystem.MountFileSystem("/data/db", strideDbDir);
 
         _game = new IronDepthGame(Assets, cacheDir, profilePath);
         _game.SimBridgeReady += OnSimBridgeReady;
