@@ -1,0 +1,298 @@
+{
+  "schema_version": "1.0",
+  "project": "Iron Depth (SubSim)",
+  "license_policy": "CC0-1.0 / Public Domain (US Navy & Wikimedia Commons) with procedural 16-bit 44100 Hz PCM fallback",
+  "target_format": {
+    "container": "RIFF/WAVE",
+    "encoding": "PCM",
+    "sample_rate_hz": 44100,
+    "channels": 1,
+    "bits_per_sample": 16
+  },
+  "assets": [
+    {
+      "id": "screw_merchant",
+      "filename": "screw_merchant.wav",
+      "category": "propulsion_loop",
+      "loop": true,
+      "duration_sec": 2.0,
+      "description": "Slow, heavy single-screw merchant ship cavitation thrum (~2.5 Hz blade rate) with low-pass hull water rumble.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/8/87/Ship_engine_underwater.wav",
+          "license": "CC0-1.0",
+          "attribution": "Wikimedia Commons Public Domain / CC0 Maritime Audio Archive"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "screw_merchant",
+        "blade_rate_hz": 2.5,
+        "fundamental_hz": 58.0,
+        "cavitation_level": 0.45
+      }
+    },
+    {
+      "id": "screw_destroyer",
+      "filename": "screw_destroyer.wav",
+      "category": "propulsion_loop",
+      "loop": true,
+      "duration_sec": 2.0,
+      "description": "Fast, aggressive twin-screw destroyer high-speed cavitation thrash (~11.5 Hz blade rate) with turbine whine.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/3/3e/Destroyer_screw_underwater_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Historical Sound Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "screw_destroyer",
+        "blade_rate_hz": 11.5,
+        "fundamental_hz": 124.0,
+        "cavitation_level": 0.72
+      }
+    },
+    {
+      "id": "asdic_ping",
+      "filename": "asdic_ping.wav",
+      "category": "sonar",
+      "loop": false,
+      "duration_sec": 1.4,
+      "description": "Resonant metallic 1.4 kHz WWII ASDIC/active sonar ping with harmonic steel hull ring and underwater reverberation tail.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/5/58/Sonar_ping.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Submarine Sonar Recording (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "asdic_ping",
+        "carrier_hz": 1410.0,
+        "overtone_hz": 2825.0,
+        "decay_sec": 0.34
+      }
+    },
+    {
+      "id": "torpedo_flood",
+      "filename": "torpedo_flood.wav",
+      "category": "weapons",
+      "loop": false,
+      "duration_sec": 1.6,
+      "description": "Pressurized sea-water flooding a forward torpedo tube with rising pitch cavity resonance and valve clank.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/1/19/Submarine_torpedo_tube_flood_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy WWII Submarine Training Audio (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "torpedo_flood",
+        "cavity_start_hz": 220.0,
+        "cavity_end_hz": 680.0
+      }
+    },
+    {
+      "id": "torpedo_launch",
+      "filename": "torpedo_launch.wav",
+      "category": "weapons",
+      "loop": false,
+      "duration_sec": 1.5,
+      "description": "Compressed-air impulse thump launching torpedo from tube followed by high-speed electric/steam propulsion spin-up.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/9/9a/Torpedo_launch_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy WWII Submarine Training Audio (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "torpedo_launch",
+        "impulse_hz": 74.0,
+        "spinup_end_hz": 440.0
+      }
+    },
+    {
+      "id": "dc_splash",
+      "filename": "dc_splash.wav",
+      "category": "depth_charge",
+      "loop": false,
+      "duration_sec": 1.2,
+      "description": "Heavy iron depth-charge drum hitting the ocean surface followed by descending aerated bubble plume.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/4/45/Depth_charge_splash_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Anti-Submarine Warfare Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "dc_splash",
+        "impact_hz": 145.0,
+        "bubble_band_hz": 950.0
+      }
+    },
+    {
+      "id": "dc_blast_distant",
+      "filename": "dc_blast_distant.wav",
+      "category": "depth_charge",
+      "loop": false,
+      "duration_sec": 2.2,
+      "description": "Muffled low-pass underwater depth-charge detonation at long range with rolling sub-bass pressure wave.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Depth_charge_distant_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Anti-Submarine Warfare Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "dc_blast_distant",
+        "sub_hz": 42.0,
+        "cutoff_hz": 260.0
+      }
+    },
+    {
+      "id": "dc_blast_close",
+      "filename": "dc_blast_close.wav",
+      "category": "depth_charge",
+      "loop": false,
+      "duration_sec": 2.4,
+      "description": "Close hull-shaking depth-charge shockwave with sharp metallic hull slap, deep 34 Hz pressure thump, and secondary bubble collapse.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/2/2d/Depth_charge_close_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Anti-Submarine Warfare Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "dc_blast_close",
+        "sub_hz": 34.0,
+        "hull_ring_hz": 310.0
+      }
+    },
+    {
+      "id": "hull_creak",
+      "filename": "hull_creak.wav",
+      "category": "hull_stress",
+      "loop": false,
+      "duration_sec": 2.2,
+      "description": "Deep steel pressure-hull groan under hydrostatic load with slow modal pitch bend and rivet stress pop.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Submarine_hull_creak.wav",
+          "license": "CC0-1.0",
+          "attribution": "Wikimedia Commons Public Domain / CC0 Maritime Audio Archive"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "hull_creak",
+        "base_hz": 86.0,
+        "modal_ratio": 1.618
+      }
+    },
+    {
+      "id": "pipe_spray",
+      "filename": "pipe_spray.wav",
+      "category": "damage_loop",
+      "loop": true,
+      "duration_sec": 2.0,
+      "description": "Continuous high-pressure seawater jet spraying from a ruptured control-room pipe.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/High_pressure_water_spray.wav",
+          "license": "CC0-1.0",
+          "attribution": "Wikimedia Commons CC0 Industrial Sound Archive"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "pipe_spray",
+        "hiss_band_hz": 2400.0,
+        "turbulence_hz": 6.5
+      }
+    },
+    {
+      "id": "electric_spark",
+      "filename": "electric_spark.wav",
+      "category": "damage_loop",
+      "loop": true,
+      "duration_sec": 2.0,
+      "description": "Intermittent short-circuit electrical arc crackle and 120 Hz transformer buzz from damaged control-room conduits.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/d/d4/Electrical_arc_spark.wav",
+          "license": "CC0-1.0",
+          "attribution": "Wikimedia Commons CC0 Industrial Sound Archive"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "electric_spark",
+        "hum_hz": 120.0,
+        "arc_burst_rate_hz": 5.0
+      }
+    },
+    {
+      "id": "deck_gun",
+      "filename": "deck_gun.wav",
+      "category": "weapons",
+      "loop": false,
+      "duration_sec": 1.8,
+      "description": "88mm / 4-inch naval deck gun cannon muzzle crack with crisp breech ring and rolling over-water echo.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/e/e2/Naval_deck_gun_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Gunnery Sound Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "deck_gun",
+        "boom_hz": 68.0,
+        "breech_hz": 780.0
+      }
+    },
+    {
+      "id": "dive_klaxon",
+      "filename": "dive_klaxon.wav",
+      "category": "alarm",
+      "loop": false,
+      "duration_sec": 1.8,
+      "description": "Authentic WWII submarine twin-pulse 'AHOOGA' electro-mechanical dive klaxon horn sweep.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/0/07/Submarine_dive_klaxon_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy WWII Submarine Klaxon Recording (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "dive_klaxon",
+        "low_hz": 270.0,
+        "peak_hz": 560.0,
+        "pulses": 2
+      }
+    },
+    {
+      "id": "decoy_blow",
+      "filename": "decoy_blow.wav",
+      "category": "countermeasures",
+      "loop": false,
+      "duration_sec": 1.6,
+      "description": "High-pressure compressed-air Bold/pillenwerfer decoy ejection followed by dense effervescent bubble screen roar.",
+      "sources": [
+        {
+          "url": "https://upload.wikimedia.org/wikipedia/commons/b/b4/Compressed_air_blow_USN.wav",
+          "license": "Public Domain (US Navy)",
+          "attribution": "U.S. Navy Submarine Countermeasures Archive (Public Domain)"
+        }
+      ],
+      "fallback_synth": {
+        "preset": "decoy_blow",
+        "valve_hz": 320.0,
+        "bubble_roar_hz": 1250.0
+      }
+    }
+  ]
+}
