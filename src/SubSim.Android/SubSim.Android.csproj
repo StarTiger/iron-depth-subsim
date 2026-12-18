@@ -25,4 +25,8 @@
     <PackageReference Include="Stride.CommunityToolkit.Bepu" Version="1.0.0-preview.70" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Shaders\**\*.sdsl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

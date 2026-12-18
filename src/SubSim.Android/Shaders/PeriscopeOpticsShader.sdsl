@@ -1,0 +1,86 @@
+shader PeriscopeOpticsShader : ImageEffectShader
+{
+    cbuffer PerMaterial
+    {
+        stage float ZoomLevel = 1.5;
+        stage float WaterDropAmount = 0.0;
+        stage float BearingDeg = 0.0;
+        stage float Time = 0.0;
+        stage float AspectRatio = 1.7777778;
+        stage float VignetteRadius = 0.46;
+        stage float ReticleOpacity = 0.82;
+    }
+
+    stage override float4 Shading()
+    {
+        float2 uv = streams.TexCoord;
+        float2 centered = uv - float2(0.5, 0.5);
+        float2 aspectPos = float2(centered.x * AspectRatio, centered.y);
+        float radius = length(aspectPos);
+
+        // Edge glass barrel refraction and chromatic dispersion near aperture rim
+        float edgeFactor = smoothstep(VignetteRadius * 0.52, VignetteRadius, radius);
+        float2 barrelOffset = centered * (edgeFactor * edgeFactor * 0.055);
+        float2 baseUV = saturate(uv + barrelOffset);
+
+        // Animated water-droplet sheet streaming down lens when WaterDropAmount > 0
+        float dropStrength = saturate(WaterDropAmount);
+        float colPhase = sin(uv.x * 46.0 + sin(uv.y * 11.0)) * 0.5 + 0.5;
+        float streakFlow = sin(uv.y * 28.0 - Time * 3.8 + colPhase * 6.2831853);
+        float dropBeads = smoothstep(0.52, 0.94, streakFlow * colPhase);
+        float2 dropRefract = float2(cos(uv.x * 38.0 + Time * 1.4), sin(uv.y * 31.0 - Time * 3.2)) * (0.009 * dropStrength * dropBeads);
+
+        float2 sampleUV = saturate(baseUV + dropRefract);
+        float2 chromaShift = centered * (0.0065 * edgeFactor);
+
+        float rChan = Texture0.Sample(LinearSampler, saturate(sampleUV + chromaShift)).r;
+        float gChan = Texture0.Sample(LinearSampler, sampleUV).g;
+        float bChan = Texture0.Sample(LinearSampler, saturate(sampleUV - chromaShift)).b;
+        float3 sceneColor = float3(rChan, gChan, bChan);
+
+        // Subtle WWII coated prism tint + wet glass highlight
+        float3 opticsTint = lerp(float3(1.0, 1.0, 1.0), float3(0.92, 0.98, 0.91), 0.35 + edgeFactor * 0.25);
+        sceneColor *= opticsTint;
+        sceneColor += float3(0.16, 0.20, 0.22) * (dropBeads * dropStrength * 0.35);
+
+        // Zoom transition factor: 0.0 at 1.5x wide, 1.0 at 6.0x attack zoom
+        float zoomNorm = saturate((ZoomLevel - 1.5) / 4.5);
+
+        // WWII attack-periscope etched black stadimeter reticle (100% branchless)
+        float lineWidth = 0.0018;
+        float horizLine = (1.0 - smoothstep(0.0, lineWidth, abs(aspectPos.y))) * step(abs(aspectPos.x), VignetteRadius * 0.92);
+        float vertLine = (1.0 - smoothstep(0.0, lineWidth, abs(aspectPos.x))) * step(abs(aspectPos.y), VignetteRadius * 0.92);
+
+        // Horizontal bearing / deflection ticks with subtle bearing phase & zoom spacing shift
+        float tickSpacingX = lerp(0.045, 0.028, zoomNorm);
+        float bearingShift = frac(BearingDeg / 360.0) * tickSpacingX;
+        float tickCoordX = abs(frac((aspectPos.x + bearingShift) / tickSpacingX + 0.5) - 0.5) * tickSpacingX;
+        float majorCoordX = abs(frac((aspectPos.x + bearingShift) / (tickSpacingX * 4.0) + 0.5) - 0.5) * (tickSpacingX * 4.0);
+
+        float minorTickH = (1.0 - smoothstep(0.0, 0.0016, tickCoordX)) * step(abs(aspectPos.y), 0.012);
+        float majorTickH = (1.0 - smoothstep(0.0, 0.0020, majorCoordX)) * step(abs(aspectPos.y), 0.024);
+        float horizTicks = saturate(minorTickH + majorTickH) * step(abs(aspectPos.x), VignetteRadius * 0.84);
+
+        // Vertical stadimeter mast-height ticks
+        float tickSpacingY = lerp(0.042, 0.026, zoomNorm);
+        float tickCoordY = abs(frac(aspectPos.y / tickSpacingY + 0.5) - 0.5) * tickSpacingY;
+        float vertTicks = (1.0 - smoothstep(0.0, 0.0016, tickCoordY))
+            * step(abs(aspectPos.x), 0.013)
+            * step(abs(aspectPos.y), VignetteRadius * 0.72);
+
+        // Subtle inner magnification ring that appears smoothly at 6x zoom
+        float zoomRingDist = abs(radius - 0.16);
+        float zoomRing = (1.0 - smoothstep(0.0, 0.0022, zoomRingDist)) * zoomNorm * 0.55;
+
+        float reticleMask = saturate(horizLine + vertLine + horizTicks + vertTicks + zoomRing) * saturate(ReticleOpacity);
+        float3 reticleColor = float3(0.04, 0.05, 0.04);
+        sceneColor = lerp(sceneColor, reticleColor, reticleMask);
+
+        // Circular periscope ocular aperture vignette and housing darkening
+        float innerFalloff = 1.0 - smoothstep(VignetteRadius * 0.72, VignetteRadius, radius) * 0.38;
+        float apertureMask = 1.0 - smoothstep(VignetteRadius - 0.018, VignetteRadius + 0.008, radius);
+        float3 finalColor = sceneColor * innerFalloff * apertureMask;
+
+        return float4(finalColor, 1.0);
+    }
+};

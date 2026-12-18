@@ -1,0 +1,86 @@
+shader OceanSurfaceShader : ComputeColor, PositionStream4, NormalStream, Transformation
+{
+    cbuffer PerMaterial
+    {
+        stage float WaveTime = 0.0;
+        stage float SeaState = 0.35;
+        stage float WaveScale = 0.045;
+        stage float FoamThreshold = 0.62;
+        stage float4 DeepWaterColor = float4(0.015, 0.065, 0.125, 1.0);
+        stage float4 ShallowScatterColor = float4(0.04, 0.22, 0.28, 1.0);
+        stage float4 SkyZenithColor = float4(0.08, 0.14, 0.28, 1.0);
+        stage float4 SkyHorizonColor = float4(0.82, 0.42, 0.24, 1.0);
+        stage float4 SunColor = float4(1.0, 0.68, 0.38, 1.0);
+        stage float4 SunDirection = float4(0.35, 0.16, 0.92, 1.0);
+        stage float4 FoamColor = float4(0.86, 0.92, 0.96, 1.0);
+    }
+
+    // Evaluates one Gerstner wave octave and returns float3(dHdx, dHdz, crestFactor)
+    float3 EvaluateGerstnerOctave(float2 posXZ, float2 dir, float freq, float amp, float speed, float timeVal)
+    {
+        float phase = dot(dir, posXZ) * freq + timeVal * speed;
+        float s = sin(phase);
+        float c = cos(phase);
+        float slope = amp * freq * c;
+        float crest = saturate(s * 0.5 + 0.5) * amp;
+        return float3(dir.x * slope, dir.y * slope, crest);
+    }
+
+    override float4 Compute()
+    {
+        float2 worldXZ = streams.PositionWS.xz * WaveScale;
+        float seaAmp = lerp(0.28, 1.35, saturate(SeaState));
+        float t = WaveTime;
+
+        // 4 directional Gerstner wave octaves (branchless mobile-friendly accumulation)
+        float3 g0 = EvaluateGerstnerOctave(worldXZ, normalize(float2(0.86, 0.51)), 1.00, 0.36 * seaAmp, 1.15, t);
+        float3 g1 = EvaluateGerstnerOctave(worldXZ, normalize(float2(-0.42, 0.91)), 1.78, 0.24 * seaAmp, 1.55, t);
+        float3 g2 = EvaluateGerstnerOctave(worldXZ, normalize(float2(0.27, -0.96)), 3.10, 0.14 * seaAmp, 2.10, t);
+        float3 g3 = EvaluateGerstnerOctave(worldXZ, normalize(float2(-0.93, -0.37)), 5.45, 0.08 * seaAmp, 2.85, t);
+
+        float2 slopeXZ = g0.xy + g1.xy + g2.xy + g3.xy;
+        float crestSum = (g0.z + g1.z + g2.z + g3.z) / max(0.001, seaAmp * 0.82);
+
+        // Perturb world normal analytically from wave slopes
+        float3 waveNormal = normalize(float3(-slopeXZ.x, 1.0, -slopeXZ.y));
+        float3 baseNormal = normalize(streams.normalWS);
+        float3 N = normalize(lerp(baseNormal, waveNormal, 0.85));
+
+        float3 V = normalize(Eye.xyz - streams.PositionWS.xyz);
+        float NdotV = saturate(dot(N, V));
+
+        // Schlick Fresnel reflection (F0 = 0.02 for seawater)
+        float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+
+        // Twilight / day / night / storm sky reflection gradient
+        float3 R = reflect(-V, N);
+        float skyElev = pow(saturate(R.y), 0.55);
+        float3 skyRefl = lerp(SkyHorizonColor.rgb, SkyZenithColor.rgb, skyElev);
+
+        // Dual-lobe sun / moon horizon glint
+        float3 sunDir = normalize(SunDirection.xyz);
+        float RdotL = saturate(dot(R, sunDir));
+        float glintBroad = pow(RdotL, 24.0) * 0.35;
+        float glintSharp = pow(RdotL, 220.0) * 1.45;
+        float3 sunGlint = SunColor.rgb * (glintBroad + glintSharp) * saturate(SunDirection.w);
+
+        // Deep-water absorption vs. shallow subsurface wave-crest scatter
+        float scatterTerm = pow(saturate(dot(V, normalize(-sunDir + N * 0.6))), 3.0);
+        float shallowBlend = saturate(crestSum * 0.45 + scatterTerm * 0.55) * (1.0 - fresnel * 0.5);
+        float3 waterBody = lerp(DeepWaterColor.rgb, ShallowScatterColor.rgb, shallowBlend);
+
+        // Combine refracted water body with Fresnel sky reflection and sun glint
+        float3 surfaceColor = lerp(waterBody, skyRefl, fresnel) + sunGlint;
+
+        // Procedural branchless wave-crest foam and wind streaks
+        float frothNoise = sin(worldXZ.x * 19.0 + t * 1.7) * cos(worldXZ.y * 23.0 - t * 1.3) * 0.5 + 0.5;
+        float foamLow = FoamThreshold - saturate(SeaState) * 0.18;
+        float foamHigh = FoamThreshold + 0.22;
+        float crestFoam = smoothstep(foamLow, foamHigh, crestSum + frothNoise * 0.18);
+        float foamMask = saturate(crestFoam * lerp(0.55, 1.0, saturate(SeaState)));
+
+        surfaceColor = lerp(surfaceColor, FoamColor.rgb, foamMask);
+
+        return float4(surfaceColor, 1.0);
+    }
+};

@@ -1,0 +1,43 @@
+shader TorpedoWakeShader : ComputeColor, Texturing
+{
+    cbuffer PerMaterial
+    {
+        stage float WakeTime = 0.0;
+        stage float WakeAge = 0.0;
+        stage float FlowSpeed = 2.4;
+        stage float Turbulence = 0.65;
+        stage float4 FoamCoreColor = float4(0.92, 0.97, 1.0, 0.92);
+        stage float4 BubbleEdgeColor = float4(0.55, 0.80, 0.88, 0.45);
+    }
+
+    override float4 Compute()
+    {
+        float2 uv = streams.TexCoord;
+        float ageFade = saturate(1.0 - saturate(WakeAge));
+
+        // Lateral distance from wake centerline [0..1]; widens slightly along wake tail
+        float spread = lerp(0.18, 0.48, saturate(uv.y * 0.75 + WakeAge * 0.25));
+        float distFromCenter = abs(uv.x - 0.5);
+        float acrossMask = 1.0 - smoothstep(spread * 0.35, spread, distFromCenter);
+
+        // Scroll two overlapping froth/bubble octaves backward along the torpedo trail
+        float scrollA = uv.y * 14.0 - WakeTime * FlowSpeed;
+        float scrollB = uv.y * 29.0 - WakeTime * (FlowSpeed * 1.65);
+
+        float waveA = sin(uv.x * 22.0 + scrollA) * cos(uv.x * 13.0 - scrollA * 0.7);
+        float waveB = sin(uv.x * 47.0 - scrollB) * cos(uv.y * 37.0 + scrollB * 0.5);
+        float bubblePattern = saturate(0.55 + (waveA * 0.32 + waveB * 0.23) * saturate(Turbulence));
+
+        // Taper smoothly at the fresh nozzle tip and dissolve cleanly along the tail
+        float headMask = smoothstep(0.0, 0.06, uv.y);
+        float tailFade = pow(saturate(1.0 - uv.y), 1.35);
+
+        float coreMask = 1.0 - smoothstep(0.0, spread * 0.55, distFromCenter);
+        float frothDensity = saturate(acrossMask * bubblePattern * headMask * tailFade * ageFade);
+
+        float3 wakeColor = lerp(BubbleEdgeColor.rgb, FoamCoreColor.rgb, saturate(coreMask * bubblePattern));
+        float wakeAlpha = saturate(frothDensity * lerp(BubbleEdgeColor.a, FoamCoreColor.a, coreMask));
+
+        return float4(wakeColor, wakeAlpha);
+    }
+};
