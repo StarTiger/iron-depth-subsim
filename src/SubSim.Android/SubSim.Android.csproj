@@ -20,9 +20,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Stride.Engine" Version="4.4.4" />
-    <PackageReference Include="Stride.BepuPhysics" Version="4.4.4" />
-    <PackageReference Include="Stride.CommunityToolkit.Bepu" Version="1.0.0-preview.70" />
+    <PackageReference Include="Stride.Engine" Version="4.3.0.2507" />
+    <PackageReference Include="Stride.BepuPhysics" Version="4.3.0.2507" />
+    <PackageReference Include="Stride.CommunityToolkit.Bepu" Version="1.0.0-preview.62" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,6 +32,7 @@
   <ItemGroup>
     <AndroidAsset Include="Assets\Audio\*.wav" />
     <AndroidAsset Include="Assets\Audio\manifest.json" />
+    <AndroidAsset Include="Assets\shaders\*.sdsl" />
     <AndroidAsset Include="Shaders\**\*.sdsl" />
   </ItemGroup>
 

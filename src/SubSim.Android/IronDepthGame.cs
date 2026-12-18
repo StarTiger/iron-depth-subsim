@@ -179,6 +179,7 @@ public sealed class IronDepthGame : Game
     private readonly AssetManager? _assets;
     private readonly string _cacheDir;
     private readonly string _profilePath;
+    private readonly string? _shadersDir;
 
     private AndroidSoundPoolAudioEngine? _soundEngine;
     private NavalAudioMixer? _audioMixer;
@@ -186,11 +187,12 @@ public sealed class IronDepthGame : Game
     private UnderwaterFogEffect? _underwaterFogEffect;
     private SubSimPostProcessRenderer? _postProcessRenderer;
 
-    public IronDepthGame(AssetManager? assets, string cacheDir, string profilePath)
+    public IronDepthGame(AssetManager? assets, string cacheDir, string profilePath, string? shadersDir = null)
     {
         _assets = assets;
         _cacheDir = cacheDir;
         _profilePath = profilePath;
+        _shadersDir = shadersDir;
     }
 
     public SimBridgeScript? SimBridge { get; private set; }
@@ -198,23 +200,18 @@ public sealed class IronDepthGame : Game
     public event Action<SimBridgeScript>? SimBridgeReady;
 
     /// <summary>
-    /// Runs the game using <see cref="SceneSetup3D"/> with Bepu Physics on the supplied Android <see cref="GameContext"/>.
+    /// Runs the game using <c>SetupBase3DScene()</c> with Bepu Physics on the supplied Android <see cref="GameContext"/>.
     /// </summary>
     public void RunWithScene(GameContext gameContext)
     {
-        var setup = new SceneSetup3D
-        {
-            Ground = null,
-            Camera = CameraSetup.Perspective(position: new Vector3(0f, 0.56f, -1.35f)),
-            Lighting = LightingSetup.Directional(intensity: 1.35f, shadows: false),
-            ClearColor = new Color(10, 22, 36, 255),
-        }.UseBepu();
-
-        Stride.CommunityToolkit.Engine.GameExtensions.Run(this, setup, OnSceneStart, null, gameContext);
+        this.Run(gameContext, start: OnSceneStart);
     }
 
     private void OnSceneStart(Scene rootScene)
     {
+        this.SetupBase3DScene();
+        RegisterShaderSourceDirectory(_shadersDir);
+
         // 1. Build 12 km x 12 km ocean surface plane bound to OceanSurfaceShader
         ParameterCollection? oceanParams = CreateOceanSurface(rootScene);
 
@@ -225,8 +222,19 @@ public sealed class IronDepthGame : Game
         ControlRoomRig controlRoom = ControlRoomBuilder.Build(this, rootScene);
 
         // 4. Locate main camera and parent it to ControlRoomRoot so camera & cabin move together
-        Entity? cameraEntity = this.GetCameraEntity();
-        CameraComponent? mainCamera = cameraEntity?.Get<CameraComponent>();
+        Entity? cameraEntity = null;
+        CameraComponent? mainCamera = null;
+        for (int i = 0; i < rootScene.Entities.Count; i++)
+        {
+            var e = rootScene.Entities[i];
+            var cam = e.Get<CameraComponent>();
+            if (cam is not null)
+            {
+                cameraEntity = e;
+                mainCamera = cam;
+                break;
+            }
+        }
         if (cameraEntity is null || mainCamera is null)
         {
             cameraEntity = new Entity("MainCamera");
@@ -375,6 +383,67 @@ public sealed class IronDepthGame : Game
 
         ParameterCollection? wakeParams = wakeMaterial.Passes.Count > 0 ? wakeMaterial.Passes[0].Parameters : null;
         return new TorpedoWakeVisualPool(transforms, models, wakeParams);
+    }
+
+    private void RegisterShaderSourceDirectory(string? shadersDir)
+    {
+        if (string.IsNullOrEmpty(shadersDir) || !Directory.Exists(shadersDir))
+        {
+            return;
+        }
+
+        try
+        {
+            object? compiler = EffectSystem?.Compiler;
+            if (compiler is null)
+            {
+                return;
+            }
+
+            RegisterShaderDirRecursive(compiler, shadersDir, 0);
+        }
+        catch
+        {
+            // Leave Stride's default compiler lookup intact if reflection fails.
+        }
+    }
+
+    private static void RegisterShaderDirRecursive(object node, string shadersDir, int depth)
+    {
+        if (depth > 4)
+        {
+            return;
+        }
+
+        var t = node.GetType();
+        var srcDirsProp = t.GetProperty("SourceDirectories");
+        if (srcDirsProp?.GetValue(node) is System.Collections.IList srcDirs && !srcDirs.Contains(shadersDir))
+        {
+            srcDirs.Add(shadersDir);
+        }
+
+        var useFsProp = t.GetProperty("UseFileSystem");
+        if (useFsProp is not null && useFsProp.CanWrite && useFsProp.PropertyType == typeof(bool))
+        {
+            useFsProp.SetValue(node, true);
+        }
+
+        if (node is System.Collections.IEnumerable enumerable && node is not string)
+        {
+            foreach (object? child in enumerable)
+            {
+                if (child is not null && !ReferenceEquals(child, node))
+                {
+                    RegisterShaderDirRecursive(child, shadersDir, depth + 1);
+                }
+            }
+        }
+
+        var innerField = t.GetField("compiler", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+        if (innerField?.GetValue(node) is object inner && !ReferenceEquals(inner, node))
+        {
+            RegisterShaderDirRecursive(inner, shadersDir, depth + 1);
+        }
     }
 
     protected override void Destroy()

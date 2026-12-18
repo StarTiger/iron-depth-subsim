@@ -64,9 +64,63 @@ public sealed class MainActivity : StrideActivity
         }
         Stride.Core.IO.VirtualFileSystem.MountFileSystem("/data/db", strideDbDir);
 
-        _game = new IronDepthGame(Assets, cacheDir, profilePath);
+        // Extract bundled Stride 4.3 + custom .sdsl shaders to a local directory so
+        // Stride's ShaderSourceManager can load them at runtime on Android.
+        string shadersDir = Path.Combine(filesDir, "stride_shaders");
+        ExtractBundledShaders(shadersDir);
+        Stride.Core.IO.VirtualFileSystem.MountFileSystem("/assets/shaders", shadersDir);
+        Stride.Core.IO.VirtualFileSystem.MountFileSystem("/shaders", shadersDir);
+
+        _game = new IronDepthGame(Assets, cacheDir, profilePath, shadersDir);
         _game.SimBridgeReady += OnSimBridgeReady;
         _game.RunWithScene(GameContext);
+    }
+
+    private void ExtractBundledShaders(string shadersDir)
+    {
+        if (Assets is null)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(shadersDir);
+        string sentinel = Path.Combine(shadersDir, "LightDirectionalGroup.sdsl");
+        if (File.Exists(sentinel))
+        {
+            return;
+        }
+
+        string[]? entries = Assets.List("shaders");
+        if (entries is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < entries.Length; i++)
+        {
+            string name = entries[i];
+            if (!name.EndsWith(".sdsl", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string outPath = Path.Combine(shadersDir, name);
+            if (File.Exists(outPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                using Stream src = Assets.Open("shaders/" + name);
+                using FileStream dst = File.Create(outPath);
+                src.CopyTo(dst);
+            }
+            catch
+            {
+                // Ignore individual unreadable entries.
+            }
+        }
     }
 
     private void OnSimBridgeReady(SimBridgeScript bridge)
