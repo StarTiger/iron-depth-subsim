@@ -60,6 +60,10 @@ public sealed class SubmarineState
 
     public int ActiveSparkingConduits { get; set; }
 
+    public float PipeRepairProgress { get; set; }
+
+    public float ConduitRepairProgress { get; set; }
+
     public int DecoyChargesRemaining { get; set; } = 4;
 
     public ControlStation CurrentStation { get; set; } = ControlStation.Helm;

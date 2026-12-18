@@ -19,9 +19,6 @@ public sealed class DamageSystem
     public const float PipeRepairSeconds = 8.0f;
     public const float ConduitRepairSeconds = 6.0f;
 
-    private float _pipeRepairProgress;
-    private float _conduitRepairProgress;
-
     public DamageEvent ApplyBlast(SubmarineState sub, float distanceMeters, float yieldKg, Random rng)
     {
         float clampedDistance = MathF.Max(0f, distanceMeters);
@@ -89,22 +86,22 @@ public sealed class DamageSystem
 
         if (sub.ActiveBurstPipes > 0)
         {
-            _pipeRepairProgress += dt;
-            while (sub.ActiveBurstPipes > 0 && _pipeRepairProgress >= PipeRepairSeconds)
+            sub.PipeRepairProgress += dt;
+            while (sub.ActiveBurstPipes > 0 && sub.PipeRepairProgress >= PipeRepairSeconds)
             {
-                _pipeRepairProgress -= PipeRepairSeconds;
+                sub.PipeRepairProgress -= PipeRepairSeconds;
                 sub.ActiveBurstPipes--;
             }
 
             sub.FloodingRate = sub.ActiveBurstPipes * FloodingRatePerPipe;
             if (sub.ActiveBurstPipes == 0)
             {
-                _pipeRepairProgress = 0f;
+                sub.PipeRepairProgress = 0f;
             }
         }
         else
         {
-            _pipeRepairProgress = 0f;
+            sub.PipeRepairProgress = 0f;
             if (sub.FloodingRate != 0f)
             {
                 sub.FloodingRate = 0f;
@@ -113,21 +110,21 @@ public sealed class DamageSystem
 
         if (sub.ActiveSparkingConduits > 0)
         {
-            _conduitRepairProgress += dt;
-            while (sub.ActiveSparkingConduits > 0 && _conduitRepairProgress >= ConduitRepairSeconds)
+            sub.ConduitRepairProgress += dt;
+            while (sub.ActiveSparkingConduits > 0 && sub.ConduitRepairProgress >= ConduitRepairSeconds)
             {
-                _conduitRepairProgress -= ConduitRepairSeconds;
+                sub.ConduitRepairProgress -= ConduitRepairSeconds;
                 sub.ActiveSparkingConduits--;
             }
 
             if (sub.ActiveSparkingConduits == 0)
             {
-                _conduitRepairProgress = 0f;
+                sub.ConduitRepairProgress = 0f;
             }
         }
         else
         {
-            _conduitRepairProgress = 0f;
+            sub.ConduitRepairProgress = 0f;
         }
     }
 }

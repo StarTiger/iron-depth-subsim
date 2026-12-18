@@ -112,7 +112,22 @@ public sealed class SubmarinePhysics
         float maxDepthStep = (verticalRate + speedPlaneBonus) * dt;
 
         float depthError = sub.TargetDepthFeet - sub.DepthFeet;
-        if (MathF.Abs(depthError) <= maxDepthStep)
+        if (sub.FloodingRate > 0f)
+        {
+            // Active flooding creates uncompensated negative buoyancy: trim cannot hold or climb
+            // until burst pipes are sealed, while diving orders still add downward travel.
+            if (depthError > 0f)
+            {
+                sub.DepthFeet += MathF.Min(depthError, maxDepthStep);
+                if (sub.IsCrashDiving && sub.DepthFeet >= sub.TargetDepthFeet)
+                {
+                    sub.IsCrashDiving = false;
+                }
+            }
+
+            sub.DepthFeet += sub.FloodingRate * dt;
+        }
+        else if (MathF.Abs(depthError) <= maxDepthStep)
         {
             sub.DepthFeet = sub.TargetDepthFeet;
             if (sub.IsCrashDiving)
@@ -123,11 +138,6 @@ public sealed class SubmarinePhysics
         else
         {
             sub.DepthFeet += MathF.Sign(depthError) * maxDepthStep;
-        }
-
-        if (sub.FloodingRate > 0f)
-        {
-            sub.DepthFeet += sub.FloodingRate * dt;
         }
 
         sub.DepthFeet = Math.Clamp(sub.DepthFeet, SubmarineState.MinDepthFeet, SubmarineState.MaxDepthFeet);

@@ -179,4 +179,44 @@ public sealed class SubmarineTests
 
         Assert.True(sub.HullIntegrity < 100f, "Expected crush depth stress above 480 ft");
     }
+
+    [Fact]
+    public void BurstPipes_CauseNetSinking_EvenWhenHoldingTargetDepth_UntilRepaired()
+    {
+        var sub = new SubmarineState
+        {
+            DepthFeet = 150f,
+            TargetDepthFeet = 150f,
+            HullIntegrity = 100f,
+        };
+        var physics = new SubmarinePhysics();
+        var damage = new DamageSystem();
+        var rng = new Random(42);
+        const float dt = 1f / 60f;
+
+        // Close blast creates active burst pipe(s) and FloodingRate > 0
+        damage.ApplyBlast(sub, distanceMeters: 18f, yieldKg: 135f, rng);
+        Assert.True(sub.ActiveBurstPipes >= 1);
+        Assert.True(sub.FloodingRate > 0f);
+
+        // Tick physics for 5 seconds with TargetDepthFeet == initial DepthFeet (150 ft)
+        for (int i = 0; i < 60 * 5; i++)
+        {
+            physics.Tick(sub, dt);
+        }
+
+        // Unsealed burst pipes must drag the submarine noticeably deeper
+        Assert.True(sub.DepthFeet > 153f, $"Expected net sinking from flooding, got DepthFeet={sub.DepthFeet}");
+
+        // Once repairs seal the pipes, FloodingRate drops to 0 and the sub can climb back to TargetDepthFeet
+        for (int i = 0; i < 60 * 25; i++)
+        {
+            damage.TickRepairs(sub, dt);
+            physics.Tick(sub, dt);
+        }
+
+        Assert.Equal(0, sub.ActiveBurstPipes);
+        Assert.Equal(0f, sub.FloodingRate);
+        Assert.InRange(sub.DepthFeet, 149.5f, 150.5f);
+    }
 }
