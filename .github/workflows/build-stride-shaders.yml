@@ -5,6 +5,7 @@ on:
   push:
     branches: [ main, feat/iron-depth-v1 ]
     paths:
+      - 'src/SubSim.Android/SubSim.Android.sdpkg'
       - 'src/SubSim.Android/Shaders/**'
       - 'src/SubSim.Android/Assets/shaders/**'
       - 'src/SubSim.Android/SubSim.Android.csproj'
