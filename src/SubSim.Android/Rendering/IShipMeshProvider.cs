@@ -21,4 +21,10 @@ public interface IShipMeshProvider
     /// Implementations must perform zero heap allocations.
     /// </summary>
     void UpdateShipVisual(Entity shipVisualEntity, ShipEntity simShip, float elapsedSeconds);
+
+    /// <summary>
+    /// Releases tracking references for a despawned or sunk ship entity so its internal visual slot
+    /// can be reclaimed cleanly in multi-encounter sessions.
+    /// </summary>
+    void ReleaseShipEntity(Entity shipVisualEntity);
 }

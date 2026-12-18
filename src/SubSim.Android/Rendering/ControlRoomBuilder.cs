@@ -22,6 +22,7 @@ public sealed class ControlRoomRig
         Entity root,
         TransformComponent helmAnchor,
         TransformComponent periscopeAnchor,
+        TransformComponent periscopeMastAnchor,
         TransformComponent hydrophoneAnchor,
         TransformComponent deckGunAnchor,
         TransformComponent[] pipeBurstAnchors,
@@ -38,6 +39,7 @@ public sealed class ControlRoomRig
         Root = root;
         HelmAnchor = helmAnchor;
         PeriscopeAnchor = periscopeAnchor;
+        PeriscopeMastAnchor = periscopeMastAnchor;
         HydrophoneAnchor = hydrophoneAnchor;
         DeckGunAnchor = deckGunAnchor;
         PipeBurstAnchors = pipeBurstAnchors;
@@ -57,6 +59,9 @@ public sealed class ControlRoomRig
     public TransformComponent HelmAnchor { get; }
 
     public TransformComponent PeriscopeAnchor { get; }
+
+    /// <summary>Unobstructed exterior mast-head camera anchor used when the periscope is raised above the waterline.</summary>
+    public TransformComponent PeriscopeMastAnchor { get; }
 
     public TransformComponent HydrophoneAnchor { get; }
 
@@ -86,11 +91,13 @@ public sealed class ControlRoomRig
 
     /// <summary>
     /// Returns the camera anchor transform for the requested <see cref="ControlStation"/> with zero allocations.
+    /// When <paramref name="station"/> is <see cref="ControlStation.Periscope"/> and <paramref name="periscopeRaised"/>
+    /// is <c>true</c>, returns the unobstructed exterior <see cref="PeriscopeMastAnchor"/>.
     /// </summary>
-    public TransformComponent GetStationAnchor(ControlStation station) => station switch
+    public TransformComponent GetStationAnchor(ControlStation station, bool periscopeRaised = false) => station switch
     {
         ControlStation.Helm => HelmAnchor,
-        ControlStation.Periscope => PeriscopeAnchor,
+        ControlStation.Periscope => periscopeRaised ? PeriscopeMastAnchor : PeriscopeAnchor,
         ControlStation.Hydrophone => HydrophoneAnchor,
         ControlStation.DeckGun => DeckGunAnchor,
         _ => HelmAnchor,
@@ -364,9 +371,10 @@ public static class ControlRoomBuilder
         emergencyLightEntity.Add(emergencyLight);
         root.AddChild(emergencyLightEntity);
 
-        // 8. Four station camera anchors (Helm, Periscope, Hydrophone, DeckGun).
+        // 8. Station camera anchors (Helm, Periscope interior + raised exterior mast-head, Hydrophone, DeckGun).
         TransformComponent helmAnchor = CreateAnchor(root, "CameraAnchor_Helm", new Vector3(0f, 0.56f, -1.35f), Quaternion.Identity);
         TransformComponent periscopeAnchor = CreateAnchor(root, "CameraAnchor_Periscope", new Vector3(0f, 0.62f, 0.32f), Quaternion.Identity);
+        TransformComponent periscopeMastAnchor = CreateAnchor(root, "CameraAnchor_PeriscopeMast", new Vector3(0f, 6.20f, -0.35f), Quaternion.Identity);
         TransformComponent hydrophoneAnchor = CreateAnchor(root, "CameraAnchor_Hydrophone", new Vector3(0.42f, 0.42f, 0.10f), Quaternion.RotationY(-MathUtil.PiOverTwo));
         TransformComponent deckGunAnchor = CreateAnchor(root, "CameraAnchor_DeckGun", new Vector3(0f, 4.35f, -1.60f), Quaternion.Identity);
 
@@ -376,6 +384,7 @@ public static class ControlRoomBuilder
             root: root,
             helmAnchor: helmAnchor,
             periscopeAnchor: periscopeAnchor,
+            periscopeMastAnchor: periscopeMastAnchor,
             hydrophoneAnchor: hydrophoneAnchor,
             deckGunAnchor: deckGunAnchor,
             pipeBurstAnchors: pipeBurstAnchors,

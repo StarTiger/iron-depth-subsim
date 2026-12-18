@@ -62,6 +62,8 @@ public sealed class CabinDamageVfxPool
     private int _waterCursor;
     private int _sparkCursor;
     private int _plumeCursor;
+    private int _pipeAnchorCursor;
+    private int _conduitAnchorCursor;
 
     private float _waterEmitAccumulator;
     private float _sparkEmitAccumulator;
@@ -180,10 +182,13 @@ public sealed class CabinDamageVfxPool
     {
         if (damageEvent.NewBurstPipes > 0 && _controlRoom.PipeBurstAnchors.Length > 0)
         {
-            int pipeCount = Math.Min(damageEvent.NewBurstPipes, _controlRoom.PipeBurstAnchors.Length);
+            int anchorLen = _controlRoom.PipeBurstAnchors.Length;
+            int pipeCount = Math.Min(damageEvent.NewBurstPipes, anchorLen);
             for (int i = 0; i < pipeCount; i++)
             {
-                TransformComponent anchor = _controlRoom.PipeBurstAnchors[i];
+                int anchorIdx = _pipeAnchorCursor;
+                _pipeAnchorCursor = (_pipeAnchorCursor + 1) % anchorLen;
+                TransformComponent anchor = _controlRoom.PipeBurstAnchors[anchorIdx];
                 Vector3 sprayDir = new(anchor.Position.X < 0f ? 0.55f : -0.55f, -0.75f, 0.15f);
                 SpawnWaterSpray(anchor.Position, sprayDir, count: 10);
             }
@@ -192,10 +197,13 @@ public sealed class CabinDamageVfxPool
         if ((damageEvent.NewSparkingConduits > 0 || damageEvent.ShockwaveIntensity >= 0.45f) &&
             _controlRoom.ConduitSparkAnchors.Length > 0)
         {
-            int conduitCount = Math.Clamp(Math.Max(1, damageEvent.NewSparkingConduits), 1, _controlRoom.ConduitSparkAnchors.Length);
+            int anchorLen = _controlRoom.ConduitSparkAnchors.Length;
+            int conduitCount = Math.Clamp(Math.Max(1, damageEvent.NewSparkingConduits), 1, anchorLen);
             for (int i = 0; i < conduitCount; i++)
             {
-                TransformComponent anchor = _controlRoom.ConduitSparkAnchors[i];
+                int anchorIdx = _conduitAnchorCursor;
+                _conduitAnchorCursor = (_conduitAnchorCursor + 1) % anchorLen;
+                TransformComponent anchor = _controlRoom.ConduitSparkAnchors[anchorIdx];
                 SpawnElectricalSparks(anchor.Position, count: 12);
             }
         }

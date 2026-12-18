@@ -26,6 +26,7 @@ public sealed class StationCameraRig
     private const float ShockSpringStiffness = 195.0f;
     private const float ShockSpringDamping = 14.5f;
     private const float ShockEnvelopeDecayRate = 1.85f;
+    private const float MaxSpringSubstepSeconds = 0.02f;
 
     private readonly CameraComponent _camera;
     private readonly TransformComponent _cameraTransform;
@@ -36,6 +37,7 @@ public sealed class StationCameraRig
     private Quaternion _smoothedRotation;
     private float _smoothedFovDeg = CabinFovDeg;
     private bool _initialized;
+    private bool _wasAboveWaterView;
 
     // Damped-spring shockwave state (value types only -> zero allocations).
     private Vector3 _shakeOffset;
@@ -140,7 +142,7 @@ public sealed class StationCameraRig
         float safeYaw = float.IsFinite(yawOffset) ? yawOffset : 0f;
         float safePitch = float.IsFinite(pitchOffset) ? pitchOffset : 0f;
 
-        TransformComponent anchor = _controlRoom.GetStationAnchor(_targetStation);
+        TransformComponent anchor = _controlRoom.GetStationAnchor(_targetStation, PeriscopeRaised);
         Vector3 targetPos = anchor.Position;
 
         // Clamp pitch offset per station to prevent gimbal inversion.
@@ -154,17 +156,20 @@ public sealed class StationCameraRig
 
         float targetFov = _targetStation switch
         {
-            ControlStation.Periscope => PeriscopeBaseFovDeg / Math.Clamp(PeriscopeZoomLevel, WidePeriscopeZoom, AttackPeriscopeZoom),
+            ControlStation.Periscope when PeriscopeRaised => PeriscopeBaseFovDeg / Math.Clamp(PeriscopeZoomLevel, WidePeriscopeZoom, AttackPeriscopeZoom),
             ControlStation.DeckGun => DeckGunFovDeg,
             _ => CabinFovDeg,
         };
 
-        if (!_initialized)
+        bool isAboveWater = IsAboveWaterView;
+        if (!_initialized || isAboveWater != _wasAboveWaterView)
         {
+            // Snap cleanly when crossing between interior cabin and exterior mast/bridge views so the camera never clips through the hull.
             _smoothedPosition = targetPos;
             _smoothedRotation = targetRot;
             _smoothedFovDeg = targetFov;
             _initialized = true;
+            _wasAboveWaterView = isAboveWater;
         }
         else
         {
@@ -188,18 +193,25 @@ public sealed class StationCameraRig
 
     private void StepShockwaveSpring(float dt)
     {
-        if (_shockwaveEnvelope > 0f)
+        float remaining = dt;
+        while (remaining > 0f)
         {
-            _shockwaveEnvelope = MathF.Max(0f, _shockwaveEnvelope - ShockEnvelopeDecayRate * dt);
+            float step = MathF.Min(remaining, MaxSpringSubstepSeconds);
+            remaining -= step;
+
+            if (_shockwaveEnvelope > 0f)
+            {
+                _shockwaveEnvelope = MathF.Max(0f, _shockwaveEnvelope - ShockEnvelopeDecayRate * step);
+            }
+
+            Vector3 accel = (-ShockSpringStiffness * _shakeOffset) - (ShockSpringDamping * _shakeVelocity);
+            _shakeVelocity += accel * step;
+            _shakeOffset += _shakeVelocity * step;
+
+            float rollAccel = (-ShockSpringStiffness * _shakeRollRad) - (ShockSpringDamping * _shakeRollVelocity);
+            _shakeRollVelocity += rollAccel * step;
+            _shakeRollRad += _shakeRollVelocity * step;
         }
-
-        Vector3 accel = (-ShockSpringStiffness * _shakeOffset) - (ShockSpringDamping * _shakeVelocity);
-        _shakeVelocity += accel * dt;
-        _shakeOffset += _shakeVelocity * dt;
-
-        float rollAccel = (-ShockSpringStiffness * _shakeRollRad) - (ShockSpringDamping * _shakeRollVelocity);
-        _shakeRollVelocity += rollAccel * dt;
-        _shakeRollRad += _shakeRollVelocity * dt;
 
         // Snap tiny residuals to zero when settled.
         if (_shockwaveEnvelope <= 0.0001f &&

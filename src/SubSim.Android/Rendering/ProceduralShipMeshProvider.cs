@@ -40,7 +40,8 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
     }
 
     private readonly ShipVisualSlot[] _slots = new ShipVisualSlot[MaxTrackedShips];
-    private int _slotCount;
+    private int _slotHighWater;
+    private int _nextEntitySerial;
 
     // Shared procedural unit models cached per GraphicsDevice to avoid duplicate GPU allocations.
     private GraphicsDevice? _cachedDevice;
@@ -62,7 +63,7 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
 
         EnsureSharedModels(game.Services, game.GraphicsDevice);
 
-        var root = new Entity($"Ship_{shipClass}_{_slotCount}");
+        var root = new Entity($"Ship_{shipClass}_{_nextEntitySerial++}");
         var hullPivot = new Entity("HullPivot");
         root.AddChild(hullPivot);
 
@@ -156,6 +157,8 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
         fireLightEntity.Add(fireLight);
         hullPivot.AddChild(fireLightEntity);
 
+        root.Scene = rootScene;
+
         RegisterSlot(
             root,
             hullPivot.Transform,
@@ -167,7 +170,6 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
             maxSinkDropMeters,
             fireIntensity);
 
-        root.Scene = rootScene;
         return root;
     }
 
@@ -438,6 +440,30 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
         _lifeboatBox = CreateUnitModel(services, new CubeProceduralModel { Size = Vector3.One }, lifeboatWhite);
     }
 
+    /// <summary>
+    /// Releases the tracking slot associated with <paramref name="shipVisualEntity"/> and detaches it
+    /// from its scene if still attached. Zero heap allocations.
+    /// </summary>
+    public void ReleaseShipEntity(Entity shipVisualEntity)
+    {
+        if (shipVisualEntity is null)
+        {
+            return;
+        }
+
+        int idx = FindSlotIndex(shipVisualEntity);
+        if (idx >= 0)
+        {
+            _slots[idx] = default;
+            TrimHighWater();
+        }
+
+        if (shipVisualEntity.Scene is not null)
+        {
+            shipVisualEntity.Scene = null;
+        }
+    }
+
     private void RegisterSlot(
         Entity root,
         TransformComponent hullPivot,
@@ -449,8 +475,35 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
         float maxSinkDropMeters,
         float baseFireIntensity)
     {
-        int index = _slotCount < MaxTrackedShips ? _slotCount++ : MaxTrackedShips - 1;
-        _slots[index] = new ShipVisualSlot
+        // First pass: reclaim any slot that is empty or whose entity was detached from its Scene.
+        int targetIndex = -1;
+        for (int i = 0; i < _slotHighWater; i++)
+        {
+            Entity? existing = _slots[i].RootEntity;
+            if (existing is null || existing.Scene is null)
+            {
+                _slots[i] = default;
+                if (targetIndex < 0)
+                {
+                    targetIndex = i;
+                }
+            }
+        }
+
+        if (targetIndex < 0)
+        {
+            if (_slotHighWater < MaxTrackedShips)
+            {
+                targetIndex = _slotHighWater++;
+            }
+            else
+            {
+                // All 64 slots are actively attached to a scene; reuse the oldest slot cleanly.
+                targetIndex = MaxTrackedShips - 1;
+            }
+        }
+
+        _slots[targetIndex] = new ShipVisualSlot
         {
             RootEntity = root,
             RootTransform = root.Transform,
@@ -467,7 +520,7 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
 
     private int FindSlotIndex(Entity entity)
     {
-        for (int i = 0; i < _slotCount; i++)
+        for (int i = 0; i < _slotHighWater; i++)
         {
             if (ReferenceEquals(_slots[i].RootEntity, entity))
             {
@@ -476,6 +529,14 @@ public sealed class ProceduralShipMeshProvider : IShipMeshProvider
         }
 
         return -1;
+    }
+
+    private void TrimHighWater()
+    {
+        while (_slotHighWater > 0 && _slots[_slotHighWater - 1].RootEntity is null)
+        {
+            _slotHighWater--;
+        }
     }
 
     private static void AddPart(Entity parent, string name, Model model, Vector3 position, Quaternion rotation, Vector3 scale)
