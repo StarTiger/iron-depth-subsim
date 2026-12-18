@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.irondepth.subsim"
+          android:versionCode="1"
+          android:versionName="1.0.0">
+
+  <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="true" />
+
+  <application android:label="Iron Depth"
+               android:allowBackup="true"
+               android:hardwareAccelerated="true"
+               android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+  </application>
+</manifest>
