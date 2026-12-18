@@ -22,16 +22,24 @@ shader UnderwaterFogShader : ImageEffectShader
         float depthNorm = saturate(DepthFeet / 600.0);
         float submergedMask = smoothstep(0.0, 12.0, DepthFeet);
 
-        // Concussive shockwave ripple + unrolled 4-tap radial blur (branchless, mobile-GPU friendly)
-        float waveRipple = sin(radialDist * 28.0 - Time * 24.0) * 0.014 * shock;
-        float2 baseUV = saturate(uv + radialDir * waveRipple);
-        float blurStep = shock * 0.022 * radialDist;
+        // Concussive shockwave ripple + wavefront-coherent shockwave radial blur (1 tap normally, 4 taps during blast)
+        float3 color;
+        if (shock > 0.001)
+        {
+            float waveRipple = sin(radialDist * 28.0 - Time * 24.0) * 0.014 * shock;
+            float2 baseUV = saturate(uv + radialDir * waveRipple);
+            float blurStep = shock * 0.022 * radialDist;
 
-        float3 tap0 = Texture0.Sample(LinearSampler, baseUV).rgb;
-        float3 tap1 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * blurStep)).rgb;
-        float3 tap2 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * (blurStep * 2.0))).rgb;
-        float3 tap3 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * (blurStep * 3.0))).rgb;
-        float3 color = (tap0 + tap1 + tap2 + tap3) * 0.25;
+            float3 tap0 = Texture0.Sample(LinearSampler, baseUV).rgb;
+            float3 tap1 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * blurStep)).rgb;
+            float3 tap2 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * (blurStep * 2.0))).rgb;
+            float3 tap3 = Texture0.Sample(LinearSampler, saturate(baseUV - radialDir * (blurStep * 3.0))).rgb;
+            color = (tap0 + tap1 + tap2 + tap3) * 0.25;
+        }
+        else
+        {
+            color = Texture0.Sample(LinearSampler, uv).rgb;
+        }
 
         // Depth-graded abyssal blue-green underwater light absorption (red attenuates fastest)
         float3 absorption = float3(
@@ -40,7 +48,7 @@ shader UnderwaterFogShader : ImageEffectShader
             lerp(1.0, 0.85, depthNorm));
         color *= lerp(float3(1.0, 1.0, 1.0), absorption, submergedMask);
 
-        float3 fogColor = lerp(ShallowFogColor.rgb, AbyssFogColor.rgb, pow(depthNorm, 0.7));
+        float3 fogColor = lerp(ShallowFogColor.rgb, AbyssFogColor.rgb, pow(max(depthNorm, 1e-4), 0.7));
         float fogDensity = submergedMask * saturate(0.14 + depthNorm * 0.56 + radialDist * 0.28);
         color = lerp(color, fogColor, fogDensity);
 
@@ -48,7 +56,8 @@ shader UnderwaterFogShader : ImageEffectShader
         float causticFade = submergedMask * (1.0 - smoothstep(15.0, 140.0, DepthFeet)) * saturate(1.1 - uv.y);
         float c0 = sin(uv.x * 18.0 + Time * 1.6 + sin(uv.y * 12.0 - Time * 1.1));
         float c1 = cos(uv.x * 27.0 - Time * 2.1 + cos(uv.y * 19.0 + Time * 1.4));
-        float causticPattern = pow(saturate((c0 * c1) * 0.5 + 0.5), 3.0);
+        float causticBase = saturate((c0 * c1) * 0.5 + 0.5);
+        float causticPattern = causticBase * causticBase * causticBase;
         color += float3(0.14, 0.34, 0.38) * (causticPattern * causticFade * 0.24);
 
         // Depth-charge shockwave peripheral vignette and concussive flash

@@ -78,6 +78,9 @@ public sealed class AndroidSoundPoolAudioEngine : IAudioEngine, IDisposable
     private readonly AssetManager? _assets;
     private readonly string _cacheDir;
     private readonly int[] _loopStreamIds = new int[ProceduralWavFallback.SfxCount];
+    private readonly float[] _loopLastLeft = new float[ProceduralWavFallback.SfxCount];
+    private readonly float[] _loopLastRight = new float[ProceduralWavFallback.SfxCount];
+    private readonly float[] _loopLastRate = new float[ProceduralWavFallback.SfxCount];
     private bool _disposed;
 
     public AndroidSoundPoolAudioEngine(AssetManager? assets, string cacheDir)
@@ -204,11 +207,24 @@ public sealed class AndroidSoundPoolAudioEngine : IAudioEngine, IDisposable
         if (streamId <= 0)
         {
             _loopStreamIds[idx] = _soundPool.Play(soundHandle, left, right, priority: 2, loop: -1, rate: clampedRate);
+            _loopLastLeft[idx] = left;
+            _loopLastRight[idx] = right;
+            _loopLastRate[idx] = clampedRate;
         }
         else
         {
-            _soundPool.SetVolume(streamId, left, right);
-            _soundPool.SetRate(streamId, clampedRate);
+            if (MathF.Abs(left - _loopLastLeft[idx]) >= 0.005f || MathF.Abs(right - _loopLastRight[idx]) >= 0.005f)
+            {
+                _soundPool.SetVolume(streamId, left, right);
+                _loopLastLeft[idx] = left;
+                _loopLastRight[idx] = right;
+            }
+
+            if (MathF.Abs(clampedRate - _loopLastRate[idx]) >= 0.005f)
+            {
+                _soundPool.SetRate(streamId, clampedRate);
+                _loopLastRate[idx] = clampedRate;
+            }
         }
     }
 
@@ -226,6 +242,9 @@ public sealed class AndroidSoundPoolAudioEngine : IAudioEngine, IDisposable
             {
                 _soundPool.Stop(streamId);
                 _loopStreamIds[i] = 0;
+                _loopLastLeft[i] = 0f;
+                _loopLastRight[i] = 0f;
+                _loopLastRate[i] = 0f;
             }
         }
     }

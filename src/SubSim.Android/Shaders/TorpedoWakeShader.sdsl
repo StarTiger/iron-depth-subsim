@@ -30,7 +30,7 @@ shader TorpedoWakeShader : ComputeColor, Texturing
 
         // Taper smoothly at the fresh nozzle tip and dissolve cleanly along the tail
         float headMask = smoothstep(0.0, 0.06, uv.y);
-        float tailFade = pow(saturate(1.0 - uv.y), 1.35);
+        float tailFade = pow(max(saturate(1.0 - uv.y), 1e-4), 1.35);
 
         float coreMask = 1.0 - smoothstep(0.0, spread * 0.55, distFromCenter);
         float frothDensity = saturate(acrossMask * bubblePattern * headMask * tailFade * ageFade);

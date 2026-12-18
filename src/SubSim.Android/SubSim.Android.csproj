@@ -32,6 +32,7 @@
   <ItemGroup>
     <AndroidAsset Include="Assets\Audio\*.wav" />
     <AndroidAsset Include="Assets\Audio\manifest.json" />
+    <AndroidAsset Include="Shaders\**\*.sdsl" />
   </ItemGroup>
 
 </Project>

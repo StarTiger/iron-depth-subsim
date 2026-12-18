@@ -38,6 +38,7 @@ public sealed class CabinDamageVfxPool
         public Vector3 Velocity;
         public float BaseScale;
         public TransformComponent Transform;
+        public ModelComponent Model;
     }
 
     private struct PlumeSlot
@@ -49,6 +50,7 @@ public sealed class CabinDamageVfxPool
         public float MaxHeight;
         public float BaseRadius;
         public TransformComponent Transform;
+        public ModelComponent Model;
     }
 
     private readonly ParticleSlot[] _waterSprayPool = new ParticleSlot[WaterSprayCapacity];
@@ -101,54 +103,61 @@ public sealed class CabinDamageVfxPool
         Model quadSparkModel = CreateUnitModel(services, new PlaneProceduralModel { Size = Vector2.One, Normal = NormalDirection.UpZ }, sparkMat);
         Model plumeColumnModel = CreateUnitModel(services, new CylinderProceduralModel { Radius = 0.5f, Height = 1.0f, Tessellation = 10 }, plumeMat);
 
-        var vfxRoot = new Entity("CabinDamageVfxRoot");
+        var cabinVfxRoot = new Entity("CabinDamageVfxRoot");
+        var surfacePlumeRoot = new Entity("SurfacePlumeVfxRoot");
 
-        // Pre-allocate 64 water-spray billboard particles (parked hidden at Scale = Zero).
+        // Pre-allocate 64 water-spray billboard particles (parented to controlRoom.Root, disabled until spawned).
         for (int i = 0; i < WaterSprayCapacity; i++)
         {
             var e = new Entity($"WaterSpray_{i}");
             e.Transform.Scale = Vector3.Zero;
-            e.Add(new ModelComponent(quadWaterModel));
-            vfxRoot.AddChild(e);
+            var modelComp = new ModelComponent(quadWaterModel) { Enabled = false };
+            e.Add(modelComp);
+            cabinVfxRoot.AddChild(e);
 
             _waterSprayPool[i] = new ParticleSlot
             {
                 Active = false,
                 Transform = e.Transform,
+                Model = modelComp,
             };
         }
 
-        // Pre-allocate 64 electrical-spark billboard particles.
+        // Pre-allocate 64 electrical-spark billboard particles (parented to controlRoom.Root, disabled until spawned).
         for (int i = 0; i < SparkCapacity; i++)
         {
             var e = new Entity($"ElectricSpark_{i}");
             e.Transform.Scale = Vector3.Zero;
-            e.Add(new ModelComponent(quadSparkModel));
-            vfxRoot.AddChild(e);
+            var modelComp = new ModelComponent(quadSparkModel) { Enabled = false };
+            e.Add(modelComp);
+            cabinVfxRoot.AddChild(e);
 
             _sparkPool[i] = new ParticleSlot
             {
                 Active = false,
                 Transform = e.Transform,
+                Model = modelComp,
             };
         }
 
-        // Pre-allocate 16 surface water-plume geyser emitters.
+        // Pre-allocate 16 surface water-plume geyser emitters (world space under rootScene, disabled until spawned).
         for (int i = 0; i < SurfacePlumeCapacity; i++)
         {
             var e = new Entity($"SurfacePlume_{i}");
             e.Transform.Scale = Vector3.Zero;
-            e.Add(new ModelComponent(plumeColumnModel));
-            vfxRoot.AddChild(e);
+            var modelComp = new ModelComponent(plumeColumnModel) { Enabled = false };
+            e.Add(modelComp);
+            surfacePlumeRoot.AddChild(e);
 
             _plumePool[i] = new PlumeSlot
             {
                 Active = false,
                 Transform = e.Transform,
+                Model = modelComp,
             };
         }
 
-        // Intermittent blue-white electrical arc-flash point light.
+        // Intermittent blue-white electrical arc-flash point light (local to controlRoom.Root).
         var arcLightEntity = new Entity("ElectricalArcFlashLight");
         _arcFlashLight = new LightComponent
         {
@@ -160,10 +169,11 @@ public sealed class CabinDamageVfxPool
             Intensity = 0f,
         };
         arcLightEntity.Add(_arcFlashLight);
-        vfxRoot.AddChild(arcLightEntity);
+        cabinVfxRoot.AddChild(arcLightEntity);
         _arcFlashTransform = arcLightEntity.Transform;
 
-        vfxRoot.Scene = rootScene;
+        controlRoom.Root.AddChild(cabinVfxRoot);
+        surfacePlumeRoot.Scene = rootScene;
     }
 
     public int ActiveWaterSprayCount { get; private set; }
@@ -236,6 +246,7 @@ public sealed class CabinDamageVfxPool
 
             slot.Transform.Position = origin;
             slot.Transform.Scale = new Vector3(slot.BaseScale);
+            slot.Model.Enabled = true;
         }
     }
 
@@ -268,6 +279,7 @@ public sealed class CabinDamageVfxPool
 
             slot.Transform.Position = origin;
             slot.Transform.Scale = new Vector3(slot.BaseScale);
+            slot.Model.Enabled = true;
         }
 
         // Trigger intermittent blue-white electrical arc-flash light at the conduit box.
@@ -296,6 +308,7 @@ public sealed class CabinDamageVfxPool
 
         slot.Transform.Position = slot.BasePosition;
         slot.Transform.Scale = new Vector3(slot.BaseRadius, 0.5f, slot.BaseRadius);
+        slot.Model.Enabled = true;
     }
 
     /// <summary>
@@ -363,6 +376,7 @@ public sealed class CabinDamageVfxPool
             {
                 slot.Active = false;
                 slot.Transform.Scale = Vector3.Zero;
+                slot.Model.Enabled = false;
                 continue;
             }
 
@@ -395,6 +409,7 @@ public sealed class CabinDamageVfxPool
             {
                 slot.Active = false;
                 slot.Transform.Scale = Vector3.Zero;
+                slot.Model.Enabled = false;
                 continue;
             }
 
@@ -427,6 +442,7 @@ public sealed class CabinDamageVfxPool
             {
                 slot.Active = false;
                 slot.Transform.Scale = Vector3.Zero;
+                slot.Model.Enabled = false;
                 continue;
             }
 

@@ -179,7 +179,7 @@ public sealed class SimBridgeScript : SyncScript
         SetRudder,
         SetTelegraph,
         TogglePeriscope,
-        SetPeriscopeZoom,
+        TogglePeriscopeZoom,
         PanPeriscope,
         LockPeriscopeTarget,
         SelectTorpedoType,
@@ -278,9 +278,11 @@ public sealed class SimBridgeScript : SyncScript
     private StationCameraRig _cameraRig = null!;
     private IShipMeshProvider _shipMeshProvider = null!;
     private CabinDamageVfxPool _vfxPool = null!;
+    private TorpedoWakeVisualPool? _torpedoWakePool;
     private NavalAudioMixer _audioMixer = null!;
     private PeriscopeOpticsEffect? _periscopeEffect;
     private UnderwaterFogEffect? _underwaterFogEffect;
+    private Action<bool, bool>? _postProcessFlagsCallback;
     private ParameterCollection? _oceanParameters;
     private ProfileStore? _profileStore;
     private TransformComponent _controlRoomTransform = null!;
@@ -309,10 +311,12 @@ public sealed class SimBridgeScript : SyncScript
     private float _emergencyRepairTimer;
     private float _alertBannerTimer;
     private float _trackSampleTimer;
+    private float _missionElapsedSeconds;
     private int _freePlaySeedCounter = 1001;
 
     private volatile bool _isPaused;
     private volatile bool _pauseAudioRequested;
+    private volatile bool _resumeResetRequested;
     private bool _pointerDragging;
     private float _pointerDragAccum;
 
@@ -329,10 +333,12 @@ public sealed class SimBridgeScript : SyncScript
         StationCameraRig cameraRig,
         IShipMeshProvider shipMeshProvider,
         CabinDamageVfxPool vfxPool,
+        TorpedoWakeVisualPool? torpedoWakePool,
         NavalAudioMixer audioMixer,
         CameraComponent mainCamera,
         PeriscopeOpticsEffect? periscopeEffect,
         UnderwaterFogEffect? underwaterFogEffect,
+        Action<bool, bool>? postProcessFlagsCallback,
         ParameterCollection? oceanParameters,
         ProfileStore? profileStore)
     {
@@ -351,9 +357,11 @@ public sealed class SimBridgeScript : SyncScript
         _cameraRig = cameraRig;
         _shipMeshProvider = shipMeshProvider;
         _vfxPool = vfxPool;
+        _torpedoWakePool = torpedoWakePool;
         _audioMixer = audioMixer;
         _periscopeEffect = periscopeEffect;
         _underwaterFogEffect = underwaterFogEffect;
+        _postProcessFlagsCallback = postProcessFlagsCallback;
         _oceanParameters = oceanParameters;
         _profileStore = profileStore;
         _controlRoomTransform = controlRoom.Root.Transform;
@@ -379,7 +387,7 @@ public sealed class SimBridgeScript : SyncScript
         }
         else
         {
-            _world.Clock.ResetAccumulator();
+            _resumeResetRequested = true;
         }
     }
 
@@ -392,6 +400,16 @@ public sealed class SimBridgeScript : SyncScript
 
         LoadMissionInternal(_currentMission);
         PublishSnapshots();
+    }
+
+    public override void Cancel()
+    {
+        if (_configured)
+        {
+            _audioMixer.StopAll();
+        }
+
+        base.Cancel();
     }
 
     /// <summary>
@@ -408,7 +426,13 @@ public sealed class SimBridgeScript : SyncScript
         {
             _pauseAudioRequested = false;
             _world.Clock.ResetAccumulator();
-            _audioMixer!.StopAll();
+            _audioMixer.StopAll();
+        }
+
+        if (_resumeResetRequested)
+        {
+            _resumeResetRequested = false;
+            _world.Clock.ResetAccumulator();
         }
 
         DrainCommands();
@@ -470,7 +494,7 @@ public sealed class SimBridgeScript : SyncScript
         Enqueue(new SimCommand { Kind = CommandKind.TogglePeriscope });
 
     public void EnqueueTogglePeriscopeZoom() =>
-        Enqueue(new SimCommand { Kind = CommandKind.SetPeriscopeZoom, IntArg = _periscopeHighZoom ? 0 : 1 });
+        Enqueue(new SimCommand { Kind = CommandKind.TogglePeriscopeZoom });
 
     public void EnqueuePanPeriscope(float deltaDeg) =>
         Enqueue(new SimCommand { Kind = CommandKind.PanPeriscope, FloatArg = deltaDeg });
@@ -644,8 +668,8 @@ public sealed class SimBridgeScript : SyncScript
                 _subPhysics.TrySetPeriscope(_submarine, !_submarine.PeriscopeRaised);
                 break;
 
-            case CommandKind.SetPeriscopeZoom:
-                _periscopeHighZoom = cmd.IntArg != 0;
+            case CommandKind.TogglePeriscopeZoom:
+                _periscopeHighZoom = !_periscopeHighZoom;
                 _cameraRig.SetPeriscopeZoom(_periscopeHighZoom);
                 break;
 
@@ -801,6 +825,8 @@ public sealed class SimBridgeScript : SyncScript
 
     private void StepSimulationFixed(float dt)
     {
+        _missionElapsedSeconds += dt;
+
         // 1. Submarine kinematics, ballast, battery, air, crush depth
         _subPhysics.Tick(_submarine, dt);
 
@@ -1060,6 +1086,11 @@ public sealed class SimBridgeScript : SyncScript
 
     private void UpdateTdcTracking(float dt)
     {
+        if (!_submarine.PeriscopeRaised && _submarine.IsSubmerged)
+        {
+            return;
+        }
+
         int? lockedId = _tdc.LockedShipId;
         if (!lockedId.HasValue)
         {
@@ -1112,6 +1143,11 @@ public sealed class SimBridgeScript : SyncScript
 
     private void TryLockShipUnderPeriscope()
     {
+        if (!_submarine.PeriscopeRaised && _submarine.IsSubmerged)
+        {
+            return;
+        }
+
         float maxAngleDeg = _periscopeHighZoom ? 14f : 28f;
         float maxRange = MathF.Max(_world.Environment.VisibilityMeters, 4500f);
 
@@ -1205,6 +1241,21 @@ public sealed class SimBridgeScript : SyncScript
 
     private bool FireSingleTube(int tubeIdx, float gyroSpreadDeg)
     {
+        int freeSlot = -1;
+        for (int i = 0; i < MaxTorpedoes; i++)
+        {
+            if (!_torpedoes[i].IsActive)
+            {
+                freeSlot = i;
+                break;
+            }
+        }
+
+        if (freeSlot < 0)
+        {
+            return false;
+        }
+
         TdcSolution sol = _tdc.CurrentSolution;
         if (!sol.IsReady)
         {
@@ -1223,22 +1274,14 @@ public sealed class SimBridgeScript : SyncScript
             return false;
         }
 
-        for (int i = 0; i < MaxTorpedoes; i++)
-        {
-            if (!_torpedoes[i].IsActive)
-            {
-                _torpedoes[i] = launched.Value;
-                _audioMixer.PlayOneShot(NavalSfx.TorpedoLaunch, 0.95f, 0f);
-                return true;
-            }
-        }
-
-        return false;
+        _torpedoes[freeSlot] = launched.Value;
+        _audioMixer.PlayOneShot(NavalSfx.TorpedoLaunch, 0.95f, 0f);
+        return true;
     }
 
     private void ExecuteBlowDecoy()
     {
-        DecoySlick? slick = _decoySystem.TryBlowDecoy(_submarine, _world.ElapsedSeconds);
+        DecoySlick? slick = _decoySystem.TryBlowDecoy(_submarine, _missionElapsedSeconds);
         if (!slick.HasValue)
         {
             return;
@@ -1267,10 +1310,10 @@ public sealed class SimBridgeScript : SyncScript
         _sonarEchoCount = _sonarSystem.TriggerActivePing(
             _submarine,
             activeSources,
-            _world.ElapsedSeconds,
+            _missionElapsedSeconds,
             _sonarEchoes,
             out _);
-        _lastPingSimTime = _world.ElapsedSeconds;
+        _lastPingSimTime = _missionElapsedSeconds;
         _audioMixer.PlayOneShot(NavalSfx.AsdicPing, 0.95f, 0f);
     }
 
@@ -1361,11 +1404,57 @@ public sealed class SimBridgeScript : SyncScript
             }
         }
 
-        // 6. Update post-processing effects & ocean shader parameters
+        // 6. Update pooled 3D Steam torpedo wake ribbons on the ocean surface (zero allocations)
+        if (_torpedoWakePool is not null)
+        {
+            TransformComponent[] wakeTransforms = _torpedoWakePool.Transforms;
+            ModelComponent[] wakeModels = _torpedoWakePool.Models;
+            int wakeCap = Math.Min(MaxTorpedoes, Math.Min(wakeTransforms.Length, wakeModels.Length));
+            bool anyWakeActive = false;
+
+            for (int i = 0; i < wakeCap; i++)
+            {
+                ref readonly TorpedoEntity torp = ref _torpedoes[i];
+                if (torp.IsActive && torp.LeavesVisibleWake)
+                {
+                    float wakeLength = Math.Clamp(torp.DistanceTraveledMeters, 6f, 260f);
+                    float headingRad = torp.HeadingDeg * DegToRad;
+                    float sinH = MathF.Sin(headingRad);
+                    float cosH = MathF.Cos(headingRad);
+
+                    // Center ribbon half-length behind the torpedo nose along its travel vector
+                    float centerX = torp.Position.X - sinH * (wakeLength * 0.5f);
+                    float centerY = torp.Position.Y - cosH * (wakeLength * 0.5f);
+
+                    wakeTransforms[i].Position = new StrideVec3(centerX, 0.08f, -centerY);
+                    wakeTransforms[i].Rotation = StrideQuat.RotationY(-headingRad);
+                    wakeTransforms[i].Scale = new StrideVec3(3.4f, 1f, wakeLength);
+                    wakeModels[i].Enabled = true;
+                    anyWakeActive = true;
+                }
+                else if (wakeModels[i].Enabled)
+                {
+                    wakeModels[i].Enabled = false;
+                }
+            }
+
+            if (anyWakeActive && _torpedoWakePool.WakeParameters is not null)
+            {
+                OceanLightingPalette.ApplyWakeParameters(_torpedoWakePool.WakeParameters, _missionElapsedSeconds, wakeAge: 0.15f);
+            }
+        }
+
+        // 7. Update post-processing effects & ocean shader parameters
+        bool periscopeOpticsActive = _submarine.CurrentStation == ControlStation.Periscope && _submarine.PeriscopeRaised;
+        bool underwaterFogActive = !_cameraRig.IsAboveWaterView &&
+                                   (_submarine.DepthFeet > 0.1f || _cameraRig.ShockwaveIntensity > 0.01f ||
+                                    _submarine.ActiveBurstPipes > 0 || _submarine.ActiveSparkingConduits > 0);
+        _postProcessFlagsCallback?.Invoke(periscopeOpticsActive, underwaterFogActive);
+
         if (_periscopeEffect is not null)
         {
             _periscopeEffect.ZoomLevel = _cameraRig.PeriscopeZoomLevel;
-            _periscopeEffect.UpdateFromState(_submarine, _world.Environment, _world.ElapsedSeconds, _periscopeBearingDeg);
+            _periscopeEffect.UpdateFromState(_submarine, _world.Environment, _missionElapsedSeconds, _periscopeBearingDeg);
         }
 
         if (_underwaterFogEffect is not null)
@@ -1376,17 +1465,17 @@ public sealed class SimBridgeScript : SyncScript
                 _underwaterFogEffect.DepthFeet = 0f;
                 _underwaterFogEffect.ShockwaveIntensity = _cameraRig.ShockwaveIntensity;
                 _underwaterFogEffect.RedBattleTint = 0f;
-                _underwaterFogEffect.Time = _world.ElapsedSeconds;
+                _underwaterFogEffect.Time = _missionElapsedSeconds;
             }
             else
             {
-                _underwaterFogEffect.UpdateFromState(_submarine, _world.ElapsedSeconds, _cameraRig.ShockwaveIntensity, battleStations);
+                _underwaterFogEffect.UpdateFromState(_submarine, _missionElapsedSeconds, _cameraRig.ShockwaveIntensity, battleStations);
             }
         }
 
         if (_oceanParameters is not null)
         {
-            OceanLightingPalette.ApplyOceanParameters(_oceanParameters, in _oceanLighting, _world.ElapsedSeconds);
+            OceanLightingPalette.ApplyOceanParameters(_oceanParameters, in _oceanLighting, _missionElapsedSeconds);
         }
     }
 
@@ -1418,8 +1507,17 @@ public sealed class SimBridgeScript : SyncScript
         _emergencyRepairTimer = 0f;
         _alertBannerTimer = 0f;
         _trackSampleTimer = 0f;
+        _missionElapsedSeconds = 0f;
         _missionOutcome = MissionOutcome.InProgress;
         _outcomeRecorded = false;
+
+        if (_torpedoWakePool is not null)
+        {
+            for (int i = 0; i < _torpedoWakePool.Models.Length; i++)
+            {
+                _torpedoWakePool.Models[i].Enabled = false;
+            }
+        }
 
         for (int i = 0; i < MaxTorpedoes; i++)
         {
@@ -1596,7 +1694,7 @@ public sealed class SimBridgeScript : SyncScript
                 LoudestPerceivedDb = _acousticReadingCount > 0 ? _acousticReadings[0].PerceivedDb : 0f,
                 LoudestBladeRateHz = _acousticReadingCount > 0 ? _acousticReadings[0].BladeRateHz : 0f,
                 AnyDestroyerHunting = anyHunting,
-                ElapsedSeconds = _world.ElapsedSeconds,
+                ElapsedSeconds = _missionElapsedSeconds,
                 IsPaused = _isPaused,
                 UnlockedMissionMask = unlockedMask,
                 CareerTonnageSunk = _profile.TotalTonnageSunk,
@@ -1683,7 +1781,7 @@ public sealed class SimBridgeScript : SyncScript
             for (int i = 0; i < _decoyCount; i++)
             {
                 DecoySlick d = _decoys[i];
-                float age = _world.ElapsedSeconds - d.CreatedAtSimTime;
+                float age = _missionElapsedSeconds - d.CreatedAtSimTime;
                 float rem = d.DurationSeconds > 0f ? Math.Clamp(1f - age / d.DurationSeconds, 0f, 1f) : 0f;
                 _tacticalDecoys[_tacticalDecoyCount++] = new TacticalDecoy
                 {
@@ -1694,7 +1792,7 @@ public sealed class SimBridgeScript : SyncScript
 
             // Recent active sonar echoes (visible for 14 seconds after ping)
             _tacticalEchoCount = 0;
-            float pingAge = _world.ElapsedSeconds - _lastPingSimTime;
+            float pingAge = _missionElapsedSeconds - _lastPingSimTime;
             if (pingAge >= 0f && pingAge <= 14f)
             {
                 for (int i = 0; i < _sonarEchoCount; i++)
@@ -1749,7 +1847,7 @@ public sealed class SimBridgeScript : SyncScript
     private void PruneExpiredDecoys()
     {
         int write = 0;
-        float now = _world.ElapsedSeconds;
+        float now = _missionElapsedSeconds;
         for (int i = 0; i < _decoyCount; i++)
         {
             if (_decoys[i].IsActive(now))

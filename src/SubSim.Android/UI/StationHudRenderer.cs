@@ -403,7 +403,7 @@ public sealed class StationHudRenderer : AndroidView
             DrawButton(canvas, in _buttons[i], d);
         }
 
-        if (_isActive)
+        if (_isActive && (!_snap.IsPaused || _showMenu))
         {
             PostInvalidateOnAnimation();
         }
@@ -428,6 +428,29 @@ public sealed class StationHudRenderer : AndroidView
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
+                // When the modal menu is open, only buttons inside the menu drawer (or ToggleMenu) are interactive.
+                if (_showMenu)
+                {
+                    for (int i = _buttonCount - 1; i >= 0; i--)
+                    {
+                        ButtonId bid = _buttons[i].Id;
+                        bool isMenuButton = bid == ButtonId.ToggleMenu ||
+                                            (bid >= ButtonId.Mission1 && bid <= ButtonId.CloseMenu);
+                        if (isMenuButton && _buttons[i].Contains(x, y))
+                        {
+                            if (!_buttons[i].Disabled)
+                            {
+                                HandleButtonClick(bridge, bid);
+                            }
+
+                            return true;
+                        }
+                    }
+
+                    // Consume all touches while menu is open so underlying controls/viewport don't trigger.
+                    return true;
+                }
+
                 // Check registered buttons top-down (last drawn wins)
                 for (int i = _buttonCount - 1; i >= 0; i--)
                 {

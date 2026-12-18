@@ -32,11 +32,11 @@ shader OceanSurfaceShader : ComputeColor, PositionStream4, NormalStream, Transfo
         float seaAmp = lerp(0.28, 1.35, saturate(SeaState));
         float t = WaveTime;
 
-        // 4 directional Gerstner wave octaves (branchless mobile-friendly accumulation)
-        float3 g0 = EvaluateGerstnerOctave(worldXZ, normalize(float2(0.86, 0.51)), 1.00, 0.36 * seaAmp, 1.15, t);
-        float3 g1 = EvaluateGerstnerOctave(worldXZ, normalize(float2(-0.42, 0.91)), 1.78, 0.24 * seaAmp, 1.55, t);
-        float3 g2 = EvaluateGerstnerOctave(worldXZ, normalize(float2(0.27, -0.96)), 3.10, 0.14 * seaAmp, 2.10, t);
-        float3 g3 = EvaluateGerstnerOctave(worldXZ, normalize(float2(-0.93, -0.37)), 5.45, 0.08 * seaAmp, 2.85, t);
+        // 4 directional Gerstner wave octaves (pre-normalized directions, branchless accumulation)
+        float3 g0 = EvaluateGerstnerOctave(worldXZ, float2(0.86016, 0.51002), 1.00, 0.36 * seaAmp, 1.15, t);
+        float3 g1 = EvaluateGerstnerOctave(worldXZ, float2(-0.41906, 0.90796), 1.78, 0.24 * seaAmp, 1.55, t);
+        float3 g2 = EvaluateGerstnerOctave(worldXZ, float2(0.27077, -0.96264), 3.10, 0.14 * seaAmp, 2.10, t);
+        float3 g3 = EvaluateGerstnerOctave(worldXZ, float2(-0.92917, -0.36965), 5.45, 0.08 * seaAmp, 2.85, t);
 
         float2 slopeXZ = g0.xy + g1.xy + g2.xy + g3.xy;
         float crestSum = (g0.z + g1.z + g2.z + g3.z) / max(0.001, seaAmp * 0.82);
@@ -49,23 +49,27 @@ shader OceanSurfaceShader : ComputeColor, PositionStream4, NormalStream, Transfo
         float3 V = normalize(Eye.xyz - streams.PositionWS.xyz);
         float NdotV = saturate(dot(N, V));
 
-        // Schlick Fresnel reflection (F0 = 0.02 for seawater)
-        float fresnel = 0.02 + 0.98 * pow(1.0 - NdotV, 5.0);
+        // Schlick Fresnel reflection (F0 = 0.02 for seawater) via multiplications
+        float f1 = 1.0 - NdotV;
+        float f2 = f1 * f1;
+        float fresnel = 0.02 + 0.98 * (f2 * f2 * f1);
 
         // Twilight / day / night / storm sky reflection gradient
         float3 R = reflect(-V, N);
-        float skyElev = pow(saturate(R.y), 0.55);
+        float skyElev = pow(max(saturate(R.y), 1e-4), 0.55);
         float3 skyRefl = lerp(SkyHorizonColor.rgb, SkyZenithColor.rgb, skyElev);
 
         // Dual-lobe sun / moon horizon glint
         float3 sunDir = normalize(SunDirection.xyz);
         float RdotL = saturate(dot(R, sunDir));
-        float glintBroad = pow(RdotL, 24.0) * 0.35;
-        float glintSharp = pow(RdotL, 220.0) * 1.45;
+        float safeRdotL = max(RdotL, 1e-4);
+        float glintBroad = pow(safeRdotL, 24.0) * 0.35;
+        float glintSharp = pow(safeRdotL, 220.0) * 1.45;
         float3 sunGlint = SunColor.rgb * (glintBroad + glintSharp) * saturate(SunDirection.w);
 
         // Deep-water absorption vs. shallow subsurface wave-crest scatter
-        float scatterTerm = pow(saturate(dot(V, normalize(-sunDir + N * 0.6))), 3.0);
+        float scatterBase = saturate(dot(V, normalize(-sunDir + N * 0.6)));
+        float scatterTerm = scatterBase * scatterBase * scatterBase;
         float shallowBlend = saturate(crestSum * 0.45 + scatterTerm * 0.55) * (1.0 - fresnel * 0.5);
         float3 waterBody = lerp(DeepWaterColor.rgb, ShallowScatterColor.rgb, shallowBlend);
 
